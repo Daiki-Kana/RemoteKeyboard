@@ -1,0 +1,2 @@
+# Linux側でのみ必要（Windows側はPython標準ライブラリのみで動作します）
+evdev>=1.6.0
