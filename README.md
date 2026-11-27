@@ -14,70 +14,72 @@ Linux PCのキーボードを使いながら、ホットキー1つでWi-Fi（LAN
 
 - `linux_sender.py`: Linux側でキーボード入力を監視し、Windows側へ送信するアプリ
 - `windows_receiver.py`: Windows側で待機し、受信したキーを `SendInput` で再現するアプリ
+- `start_windows.bat`: Windows側でダブルクリック起動するためのバッチファイル
+- `install_linux.sh`: Linux側で `remotekeyboard` コマンドを登録するセットアップスクリプト
 - `keymap.py`: Linux `evdev` キーコードから Windows 仮想キーコードへの変換表（JIS配列キー対応）
-- `protocol.py`: 4バイト固定長のTCPバイナリプロトコル定義
+- `protocol.py`: 4バイト固定長のTCPバイナリプロトコルとUDP自動検出定義
 - `requirements.txt`: Linux側の依存ライブラリ（`evdev`）
 
 ---
 
-## セットアップ
+## かんたんセットアップ（初回のみ）
 
 ### 1. Windows側（受信側）
 
 1. Python 3.x をインストールします（追加ライブラリのインストールは不要です）。
-2. このリポジトリのファイル（`windows_receiver.py` と `protocol.py`）をWindows PCに配置します。
-3. 受信サーバーを起動します（デフォルトポート: `5000`）:
-   ```powershell
-   python windows_receiver.py
-   ```
+2. このリポジトリをクローンまたはダウンロードして配置します。
    ※ 初回起動時に Windows Defender ファイアウォールの許可ダイアログが出た場合は「プライベートネットワーク」を許可してください。
 
 ### 2. Linux側（送信側）
 
-1. 依存ライブラリをインストールします:
+1. `evdev` が未インストールの場合はインストールします（Fedora等は既に入っていることがあります）:
    ```bash
-   pip install -r requirements.txt
+   sudo dnf install python3-evdev   # Fedoraの場合
+   # または sudo apt install python3-evdev (Ubuntu/Debianの場合)
    ```
-   （ディストリビューションのパッケージを使う場合は Fedora なら `sudo dnf install python3-evdev`、Ubuntu/Debian なら `sudo apt install python3-evdev` でも可）
-
-2. `/dev/input/event*` へのアクセス権限を設定します（いずれか一方）:
-   - **方法A（推奨）**: 現在のユーザーを `input` グループに追加して再ログインする
-     ```bash
-     sudo usermod -aG input $USER
-     ```
-   - **方法B**: 実行時に `sudo` を付ける
+2. `remotekeyboard` コマンドを登録し、入力デバイスへの権限を付与します:
+   ```bash
+   cd ~/.gemini/antigravity/scratch/RemoteKeyboard
+   bash install_linux.sh
+   sudo usermod -aG input $USER
+   ```
+   ※ `usermod` 実行後は一度再ログインしてください。
 
 ---
 
-## 使い方
+## 使い方（毎回はこれだけ）
 
-1. Windows側で IP アドレスを確認し（`ipconfig` など）、`windows_receiver.py` を起動しておきます。
-2. Linux側で Windows PC の IP アドレスを指定して起動します:
+1. **Windows側**: `start_windows.bat` を**ダブルクリック**して起動します。
+2. **Linux側**: どのフォルダからでもターミナルで以下を実行します（IPアドレスの指定は不要です）:
    ```bash
-   python3 linux_sender.py <WindowsのIPアドレス>
+   remotekeyboard
    ```
-3. デフォルトの切り替えキー **`Ctrl + Alt + K`** を押して離すと、Windows操作モード（ON）とLinux操作モード（OFF）が切り替わります。
+3. **`Ctrl + Alt + K`** を押して離すと、Windows操作モード（ON）とLinux操作モード（OFF）が切り替わります。
    - 終了するときは Linux 側のターミナルで `Ctrl + C` を押します（終了時に自動でキーボード制御をLinuxに戻します）。
 
-### オプション例
+### オプション例（必要な場合のみ）
 
+- **IPアドレスを直接指定する**（自動検出が効かない別ネットワーク等の場合）:
+  ```bash
+  remotekeyboard 192.168.1.50
+  ```
 - **切り替えキーを変更する**（例: `ScrollLock` や `右Ctrl + K` にする）:
   ```bash
-  python3 linux_sender.py 192.168.1.50 --hotkey scrolllock
-  python3 linux_sender.py 192.168.1.50 --hotkey rctrl+k
+  remotekeyboard --hotkey scrolllock
+  remotekeyboard --hotkey rctrl+k
   ```
 - **検出されるキーボード一覧を確認する**:
   ```bash
-  python3 linux_sender.py --list-devices
+  remotekeyboard --list-devices
   ```
 - **特定のキーボードデバイスだけを対象にする**:
   ```bash
-  python3 linux_sender.py 192.168.1.50 --device /dev/input/event3
+  remotekeyboard --device /dev/input/event3
   ```
 - **ポート番号を変更する**（Windows側・Linux側ともに指定）:
   ```powershell
   python windows_receiver.py --port 5555
   ```
   ```bash
-  python3 linux_sender.py 192.168.1.50 --port 5555
+  remotekeyboard --port 5555
   ```

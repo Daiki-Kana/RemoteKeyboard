@@ -1,11 +1,15 @@
 """RemoteKeyboard のユニットテスト。"""
 
+import socket
+import threading
 import unittest
 from evdev import ecodes
 
 from keymap import EVDEV_TO_WIN
 from linux_sender import HotkeyTracker, parse_hotkey
 from protocol import (
+    DISCOVERY_MAGIC,
+    DISCOVERY_REPLY,
     PACKET_SIZE,
     STATE_DOWN,
     STATE_REPEAT,
@@ -15,6 +19,7 @@ from protocol import (
     encode_key_event,
     encode_reset_event,
 )
+from windows_receiver import run_discovery_responder
 
 
 class TestProtocol(unittest.TestCase):
@@ -97,6 +102,33 @@ class TestHotkeyTracker(unittest.TestCase):
     def test_invalid_hotkey_raises(self) -> None:
         with self.assertRaises(ValueError):
             parse_hotkey("unknown_key_xyz")
+
+
+class TestDiscovery(unittest.TestCase):
+    """UDP自動検出レスポンダーの動作確認テスト。"""
+
+    def test_discovery_responder_replies(self) -> None:
+        # 空きポートを自動割り当てしてテストする
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as tmp:
+            tmp.bind(("127.0.0.1", 0))
+            port = tmp.getsockname()[1]
+
+        stop_event = threading.Event()
+        thread = threading.Thread(
+            target=run_discovery_responder,
+            args=("127.0.0.1", port, stop_event),
+            daemon=True,
+        )
+        thread.start()
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                client.settimeout(2.0)
+                client.sendto(DISCOVERY_MAGIC, ("127.0.0.1", port))
+                data, _ = client.recvfrom(1024)
+                self.assertEqual(data, DISCOVERY_REPLY)
+        finally:
+            stop_event.set()
+            thread.join(timeout=2.0)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,11 @@ from typing import Optional, Tuple
 PACKET_FORMAT = "!HBB"
 PACKET_SIZE = struct.calcsize(PACKET_FORMAT)
 
+# デフォルトポートと自動検出(UDPブロードキャスト)用の識別子
+DEFAULT_PORT = 5000
+DISCOVERY_MAGIC = b"REMOTEKEYBOARD_DISCOVER_V1"
+DISCOVERY_REPLY = b"REMOTEKEYBOARD_HERE_V1"
+
 # キーイベントの状態定数
 STATE_UP = 0
 STATE_DOWN = 1

@@ -13,6 +13,9 @@ from evdev import ecodes
 
 from keymap import EVDEV_TO_WIN
 from protocol import (
+    DEFAULT_PORT,
+    DISCOVERY_MAGIC,
+    DISCOVERY_REPLY,
     STATE_DOWN,
     STATE_REPEAT,
     STATE_UP,
@@ -159,12 +162,33 @@ def list_keyboards() -> None:
         dev.close()
 
 
+def discover_server(port: int, timeout: float = 2.0) -> Optional[str]:
+    """UDPブロードキャストで同じLAN上のWindows受信サーバーを自動検出する。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp_sock:
+        udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        udp_sock.settimeout(timeout)
+        try:
+            udp_sock.sendto(DISCOVERY_MAGIC, ("255.255.255.255", port))
+            deadline = time.monotonic() + timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                udp_sock.settimeout(remaining)
+                data, addr = udp_sock.recvfrom(1024)
+                if data == DISCOVERY_REPLY:
+                    return addr[0]
+        except (socket.timeout, OSError):
+            return None
+    return None
+
+
 class RemoteKeyboardSender:
     """Linuxキーボードを監視し、モードに応じてWindowsへTCP送信するクライアント。"""
 
     def __init__(
         self,
-        host: str,
+        host: Optional[str],
         port: int,
         devices: List[evdev.InputDevice],
         hotkey_spec: str,
@@ -180,20 +204,28 @@ class RemoteKeyboardSender:
         self._running = True
 
     def _connect(self) -> bool:
-        """Windows側サーバーへTCP接続する（低遅延のためTCP_NODELAYを有効化）。"""
+        """Windows側サーバーへTCP接続する（未指定時はUDPで自動検出）。"""
         self._close_socket()
+        target_host = self._host
+        if target_host is None:
+            print(f"[RemoteKeyboard] Windows PCを自動検索中 (UDP:{self._port})...")
+            target_host = discover_server(self._port)
+            if target_host is None:
+                print("[RemoteKeyboard] Windows PCが見つかりませんでした。Windows側を起動後に切替キーで再試行できます。")
+                return False
+
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(3.0)
         try:
-            sock.connect((self._host, self._port))
+            sock.connect((target_host, self._port))
             sock.settimeout(None)
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._sock = sock
-            print(f"[RemoteKeyboard] Windowsへ接続しました ({self._host}:{self._port})")
+            print(f"[RemoteKeyboard] Windowsへ接続しました ({target_host}:{self._port})")
             return True
         except OSError as exc:
             sock.close()
-            print(f"[RemoteKeyboard] 接続失敗 ({self._host}:{self._port}): {exc}")
+            print(f"[RemoteKeyboard] 接続失敗 ({target_host}:{self._port}): {exc}")
             return False
 
     def _close_socket(self) -> None:
@@ -326,13 +358,14 @@ def main() -> None:
     parser.add_argument(
         "host",
         nargs="?",
-        help="Windows PCのIPアドレス",
+        default=None,
+        help="Windows PCのIPアドレス (省略時は同じLAN内から自動検出)",
     )
     parser.add_argument(
         "--port",
         type=int,
-        default=5000,
-        help="接続先TCPポート番号 (デフォルト: 5000)",
+        default=DEFAULT_PORT,
+        help=f"接続先TCPポート番号 (デフォルト: {DEFAULT_PORT})",
     )
     parser.add_argument(
         "--hotkey",
@@ -354,9 +387,6 @@ def main() -> None:
     if args.list_devices:
         list_keyboards()
         return
-
-    if not args.host:
-        parser.error("Windows PCのIPアドレス (host) を指定してください。(--list-devices で一覧確認可能)")
 
     devices = find_keyboard_devices(args.device)
     if not devices:
